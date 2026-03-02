@@ -1,0 +1,120 @@
+#ifndef BITS_H_ // Diretiva de pré-processador: se BITS_H_ ainda não foi definido, compile o bloco abaixo.
+#define BITS_H_ // Define BITS_H_ para evitar múltiplas inclusões do arquivo de cabeçalho.
+
+#define setbit(a,b)	a |= (1 << b) // Macro para setar (colocar em 1) um bit 'b' em uma variável 'a'.
+#define clrbit(a,b)	a &= ~(1 << b) // Macro para limpar (colocar em 0) um bit 'b' em uma variável 'a'.
+#define getbit(a,b) ((a >> b) & 1) // Macro para obter o valor (0 ou 1) de um bit 'b' em uma variável 'a'.
+
+#endif // Fim da diretiva ifndef.
+
+#ifndef SERIAL_H_ // Diretiva de pré-processador: se SERIAL_H_ ainda não foi definido, compile o bloco abaixo.
+#define SERIAL_H_ // Define SERIAL_H_ para evitar múltiplas inclusões do arquivo de cabeçalho.
+
+#include <avr/io.h> // Inclui o arquivo de cabeçalho para acesso aos registradores de I/O do AVR.
+#include "bits.h" // Inclui o arquivo de cabeçalho personalizado "bits.h" para as macros de manipulação de bits.
+
+void serial_config(){ // Função para configurar a comunicação serial UART.
+	UBRR0H = 0x00; // Define os bits altos do registrador UBRR0 (Baud Rate Register) como 0.
+	UBRR0L = 0x22; // Define os bits baixos do registrador UBRR0 para uma taxa de 57600 baud com U2X0 = 1 (modo de dupla velocidade).
+	UCSR0C = 0x06; // Configura o registrador UCSR0C: 8 bits de dados (UCSZ01, UCSZ00), 1 bit de parada (USBS0), sem paridade (UPM01, UPM00).
+	UCSR0B = 0x18; // Habilita o transmissor (TXEN0) e o receptor (RXEN0) no registrador UCSR0B.
+	UCSR0A = 0x02; // Habilita o modo de dupla velocidade (U2X0) no registrador UCSR0A.
+}
+
+void serial_tx(unsigned char b){ // Função para transmitir um único byte via serial.
+	while(getbit(UCSR0A,5) == 0){} // Espera até que o buffer de transmissão esteja vazio (UDRE0 bit no UCSR0A).
+	UDR0 = b; // Carrega o byte 'b' no registrador de dados da UART para transmissão.
+}
+
+unsigned char serial_rx(){ // Função para receber um único byte via serial.
+	while(getbit(UCSR0A,7) == 0){} // Espera até que um dado seja recebido (RXC0 bit no UCSR0A).
+	return UDR0; // Retorna o byte recebido do registrador de dados da UART.
+}
+
+void serial_tx_str(const char *str){ // Função para transmitir uma string via serial.
+	while (*str) { // Loop enquanto o caractere atual da string não for o terminador nulo ('\0').
+		serial_tx(*str++); // Transmite o caractere atual e avança para o próximo na string.
+	}
+}
+
+void serial_tx_float(float valor){ // Função para transmitir um número de ponto flutuante via serial.
+	int inteiro = (int)valor; // Extrai a parte inteira do número flutuante.
+	int decimal = (int)((valor - inteiro) * 100); // Extrai os dois primeiros dígitos da parte decimal (multiplica por 100).
+
+	if (inteiro >= 10) serial_tx('0' + (inteiro / 10)); // Se a parte inteira tem dois dígitos, transmite o primeiro dígito.
+	serial_tx('0' + (inteiro % 10)); // Transmite o último dígito da parte inteira.
+	serial_tx('.'); // Transmite o caractere de ponto decimal.
+	serial_tx('0' + (decimal / 10)); // Transmite o primeiro dígito da parte decimal.
+	serial_tx('0' + (decimal % 10)); // Transmite o segundo dígito da parte decimal.
+}
+
+#endif /* SERIAL_H_ */ // Fim da diretiva ifndef.
+
+#ifndef ADC_H_ // Diretiva de pré-processador: se ADC_H_ ainda não foi definido, compile o bloco abaixo.
+#define ADC_H_ // Define ADC_H_ para evitar múltiplas inclusões do arquivo de cabeçalho.
+
+#include <avr/io.h> // Inclui o arquivo de cabeçalho para acesso aos registradores de I/O do AVR.
+#include <util/delay.h> // Inclui o arquivo de cabeçalho para funções de atraso de tempo.
+#include "bits.h" // Inclui o arquivo de cabeçalho personalizado "bits.h" para as macros de manipulação de bits.
+
+void adc_config(){ // Função para configurar o conversor Analógico-Digital (ADC).
+	ADCSRA = 0x87; // Habilita o ADC (ADEN) e define o prescaler para 128 (ADPS2, ADPS1, ADPS0).
+}
+
+unsigned int adc_get(){ // Função para iniciar e obter o valor de uma conversão ADC.
+	setbit(ADCSRA, ADSC); // Inicia uma única conversão ADC (seta o bit ADSC no ADCSRA).
+	while (getbit(ADCSRA, ADSC)){} // Espera até que a conversão seja concluída (ADSC se torna 0).
+	return ADC; // Retorna o valor de 10 bits do resultado da conversão (registrador ADC).
+}
+
+#endif /* ADC_H_ */ // Fim da diretiva ifndef.
+
+#define F_CPU 16000000UL // Define a frequência do clock da CPU como 16 MHz.
+#include <avr/io.h> // Inclui o arquivo de cabeçalho para acesso aos registradores de I/O do AVR.
+#include <util/delay.h> // Inclui o arquivo de cabeçalho para funções de atraso de tempo.
+
+#include "bits.h" // Inclui o arquivo de cabeçalho personalizado "bits.h".
+#include "serial.h" // Inclui o arquivo de cabeçalho personalizado "serial.h".
+#include "adc.h" // Inclui o arquivo de cabeçalho personalizado "adc.h".
+
+int main(void){ // Função principal do programa.
+	serial_config(); // Chama a função para configurar a comunicação serial.
+	adc_config(); // Chama a função para configurar o conversor ADC.
+
+	while (1){ // Loop infinito para a execução contínua do programa.
+		serial_tx_str("Selecione uma opcao:\n1 - Medir temperatura\n2 - Medir tensao\n"); // Imprime o menu de opções no terminal serial.
+
+		unsigned char opcao = serial_rx(); // Lê o caractere (opção) recebido via serial.
+		serial_tx(opcao); // Ecoa o caractere da opção de volta para o terminal serial.
+		serial_tx('\n'); // Envia um caractere de nova linha para o terminal serial.
+
+		if (opcao == '1'){ // Verifica se a opção selecionada é '1' (medir temperatura).
+			ADMUX = 0b11000001; // Configura o registrador ADMUX: Vref interna de 1.1V (REFS1, REFS0), canal ADC1 (MUX0).
+			_delay_ms(10); // Atraso de 10ms para permitir que a referência de tensão se estabilize.
+
+			unsigned int valor_adc = adc_get(); // Realiza uma conversão ADC e armazena o valor lido.
+			float temperatura = (valor_adc * 1.1 * 100.0) / 1023.0; // Calcula a temperatura em Celsius.
+			                                                   // (valor_adc * Vref_interna * 100) / (2^10 - 1)
+			                                                   // Multiplica por 100 para converter mV para °C (LM35).
+
+			serial_tx_str("Temperatura: "); // Imprime o rótulo "Temperatura: " no terminal serial.
+			serial_tx_float(temperatura); // Imprime o valor da temperatura (ponto flutuante) no terminal serial.
+			serial_tx_str(" °C\n\n"); // Imprime a unidade de medida e duas novas linhas.
+		}
+		else if (opcao == '2'){ // Verifica se a opção selecionada é '2' (medir tensão).
+			ADMUX = 0b01000000; // Configura o registrador ADMUX: Vref AVcc (5V) (REFS0), canal ADC0 (MUX0 a MUX3 todos em 0).
+			_delay_ms(10); // Atraso de 10ms para estabilizar a referência.
+
+			unsigned int valor_adc = adc_get(); // Realiza uma conversão ADC e armazena o valor lido.
+			float tensao = (valor_adc * 5.0) / 1023.0; // Calcula a tensão em Volts.
+			                                       // (valor_adc * Vref_AVcc) / (2^10 - 1)
+
+			serial_tx_str("Tensao: "); // Imprime o rótulo "Tensao: " no terminal serial.
+			serial_tx_float(tensao); // Imprime o valor da tensão (ponto flutuante) no terminal serial.
+			serial_tx_str(" V\n\n"); // Imprime a unidade de medida e duas novas linhas.
+		}
+		else { // Se a opção não for '1' nem '2'.
+			serial_tx_str("Opcao invalida.\n\n"); // Imprime uma mensagem de opção inválida.
+		}
+	} // Fim do loop while.
+} // Fim da função main.
